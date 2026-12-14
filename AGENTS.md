@@ -908,3 +908,16 @@ Implementation was committed directly to main in these sequential commits: 8026b
 - Reduced food-history pagination from 10 to 5 entries per page; existing date/search filters and previous/next navigation remain intact.
 - Nutrition chart bars now use the existing goal-streak status: green for a goal-met bucket, rose for a missed-goal bucket, and muted grey when there is no decisive logged status. Day/week/month buckets use their corresponding date; yearly bars use the month's majority of assessed days. Existing streak calendar color explanation remains the legend, so no extra labels were added.
 - No database or API changes. Verification pending CI and production deployment checks.
+
+---
+
+### Calorie goal maximum-limit correction — 2026-12-14
+
+- The calorie goal is a maximum daily limit, not a target band. A logged day is successful only when intake is positive and less than or equal to that day's effective-dated calorie limit. Exceeding the limit by even 1 kcal is a missed day; there is no 90–110% success tolerance.
+- Shared pure rule lives in `src/lib/calorie-goal.js` with TypeScript declarations in `src/lib/calorie-goal.d.ts`; regression coverage lives in `tests/calorie-goal.test.mjs`.
+- `goalDayStatus()` uses the shared rule for streaks, the 30-day calendar, monthly calendar, chart status, and consistency insights. Today remains in progress while its positive intake is at or below the limit; exceeding the limit breaks today's streak immediately. Empty days remain no-log / in-progress rather than successful.
+- Weekly consistency now evaluates each completed logged day against its own effective-dated limit. Today is shown as in progress while under the limit and is not counted as a completed success.
+- Yesterday's recap now evaluates against yesterday's effective-dated limit and does not celebrate an empty diary as a successful day.
+- No database/schema changes, migrations, diary rewrites, or changes to saved calorie targets.
+- Supersedes the November 22 historical 90–110% target-band behavior described above. That entry documents the original implementation, not the current rule.
+- Verification: GitHub Actions tests, Astro/TypeScript check, production build, and production deployment must be checked for the correction commit before claiming release completion.
