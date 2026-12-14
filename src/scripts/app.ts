@@ -1,5 +1,6 @@
 import { aggregateIngredientEstimates, parseExplicitQuantity } from "../lib/nutrition-engine.js";
 import { parseTrackCakeFoodLog } from "../lib/food-log-import.js";
+import { isCalorieGoalMet } from "../lib/calorie-goal.js";
 import {
   addEntry,
   DEFAULT_CALORIE_GOAL,
@@ -210,8 +211,7 @@ function goalDayStatus(date: Date): "met" | "missed" | "no-log" | "today" {
   const goal = goalForDate(date);
   const today = key === localDateKey(new Date());
   if (total <= 0) return today ? "today" : "no-log";
-  if (total >= goal * 0.9 && total <= goal * 1.1) return "met";
-  if (today && total <= goal * 1.1) return "today";
+  if (isCalorieGoalMet(total, goal)) return today ? "today" : "met";
   return "missed";
 }
 
@@ -450,15 +450,21 @@ function render(): void {
     const dayTotal = entries.reduce((sum, entry) =>
       localDateKey(entry.eaten_at) === key && new Date(entry.eaten_at).getTime() <= Date.now()
         ? sum + entry.calories : sum, 0);
-    const onTrack = dayTotal > 0 && dayTotal >= calorieGoal * 0.9 && dayTotal <= calorieGoal * 1.1;
-    return { day, dayTotal, onTrack };
+    const isToday = key === localDateKey(new Date());
+    const dailyGoal = goalForDate(day);
+    const onTrack = !isToday && isCalorieGoalMet(dayTotal, dailyGoal);
+    const inProgress = isToday && dayTotal > 0 && dayTotal <= dailyGoal;
+    return { day, dayTotal, dailyGoal, onTrack, inProgress, isToday };
   });
   const onTrackDays = weekDays.filter((day) => day.onTrack).length;
-  byId<HTMLElement>("week-summary").textContent = `${onTrackDays} of 7 near goal`;
-  byId<HTMLElement>("week-days").innerHTML = weekDays.map(({ day, dayTotal, onTrack }) => {
-    const height = dayTotal > 0 ? Math.max(8, Math.min(100, dayTotal / Math.max(1, calorieGoal) * 100)) : 4;
+  const completedDays = weekDays.filter((day) => !day.isToday && day.dayTotal > 0).length;
+  const todayInProgress = weekDays.some((day) => day.inProgress);
+  byId<HTMLElement>("week-summary").textContent = `${onTrackDays} of ${completedDays} logged days within goal${todayInProgress ? " · today in progress" : ""}`;
+  byId<HTMLElement>("week-days").innerHTML = weekDays.map(({ day, dayTotal, dailyGoal, onTrack, inProgress }) => {
+    const height = dayTotal > 0 ? Math.max(8, Math.min(100, dayTotal / Math.max(1, dailyGoal) * 100)) : 4;
     const label = new Intl.DateTimeFormat("en-IN", { weekday: "short" }).format(day);
-    const title = `${label}: ${numberFormat(dayTotal)} kcal${onTrack ? " · near goal" : ""}`;
+    const statusLabel = onTrack ? " · within goal" : inProgress ? " · in progress" : dayTotal > dailyGoal ? " · over limit" : "";
+    const title = `${label}: ${numberFormat(dayTotal)} / ${numberFormat(dailyGoal)} kcal${statusLabel}`;
     return `<div class="week-day" title="${title}"><span class="week-bar${onTrack ? " is-on-track" : ""}" style="height:${height}%"></span><span>${label.slice(0, 1)}</span></div>`;
   }).join("");
 
@@ -650,7 +656,8 @@ function showYesterdayRecap(): void {
     carbs: sum.carbs + entry.carbs_g,
     fat: sum.fat + entry.fat_g
   }), { calories: 0, protein: 0, carbs: 0, fat: 0 });
-  const goalMet = totals.calories <= calorieGoal;
+  const yesterdayGoal = goalForDate(yesterday);
+  const goalMet = recapEntries.length > 0 && isCalorieGoalMet(totals.calories, yesterdayGoal);
   const dialog = byId<HTMLDialogElement>("daily-recap-dialog");
   const dateLabel = new Intl.DateTimeFormat("en-IN", {
     weekday: "long", day: "numeric", month: "long"
